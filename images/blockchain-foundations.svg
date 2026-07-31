@@ -1,4 +1,93 @@
-﻿<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="880" viewBox="0 0 1400 880" role="img" aria-labelledby="t d">
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360">
+  <style>
+    .block { fill:#f6f8fa; stroke:#233; stroke-width:2 }
+    .text { font-family: Arial, Helvetica, sans-serif; font-size:14px; fill:#111 }
+    .title { font-weight:700; font-size:18px }
+    .arrow { stroke:#333; stroke-width:2; fill:none; marker-end:url(#arrowhead) }
+    .layer { fill:#e9eef6; stroke:#2b3b4a }
+  </style>
+  <defs>
+    <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="10" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#333"/>
+    </marker>
+  </defs>
+
+  <text x="20" y="28" class="title text">Blockchain foundations — chain, Merkle root, layers</text>
+
+  <!-- Blocks -->
+  <g transform="translate(20,50)">
+    <rect class="block" x="0" y="0" width="220" height="120" rx="8"/>
+    <text class="text" x="12" y="22">Block 0 (Genesis)</text>
+    <text class="text" x="12" y="44">Timestamp</text>
+    <text class="text" x="12" y="64">Merkle Root: R0</text>
+    <text class="text" x="12" y="84">Nonce</text>
+  </g>
+
+  <g transform="translate(260,50)">
+    <rect class="block" x="0" y="0" width="220" height="120" rx="8"/>
+    <text class="text" x="12" y="22">Block 1</text>
+    <text class="text" x="12" y="44">Prev Hash: H0</text>
+    <text class="text" x="12" y="64">Merkle Root: R1</text>
+    <text class="text" x="12" y="84">Nonce</text>
+  </g>
+
+  <g transform="translate(500,50)">
+    <rect class="block" x="0" y="0" width="220" height="120" rx="8"/>
+    <text class="text" x="12" y="22">Block 2</text>
+    <text class="text" x="12" y="44">Prev Hash: H1</text>
+    <text class="text" x="12" y="64">Merkle Root: R2</text>
+    <text class="text" x="12" y="84">Nonce</text>
+  </g>
+
+  <!-- arrows between blocks -->
+  <path class="arrow" d="M240 110 L260 110" />
+  <path class="arrow" d="M480 110 L500 110" />
+
+  <!-- Merkle tree simplified -->
+  <g transform="translate(780,60)">
+    <text class="text" x="0" y="14">Merkle Tree (4 tx)</text>
+    <line x1="90" y1="32" x2="50" y2="72" stroke="#333" stroke-width="2"/>
+    <line x1="90" y1="32" x2="130" y2="72" stroke="#333" stroke-width="2"/>
+    <circle cx="90" cy="32" r="18" fill="#fff" stroke="#333"/>
+    <text class="text" x="78" y="36">R</text>
+
+    <g transform="translate(22,72)">
+      <circle cx="30" cy="22" r="14" fill="#fff" stroke="#333"/>
+      <circle cx="86" cy="22" r="14" fill="#fff" stroke="#333"/>
+      <text class="text" x="22" y="26">AB</text>
+      <text class="text" x="80" y="26">CD</text>
+      <line x1="30" y1="36" x2="30" y2="66" stroke="#333"/>
+      <line x1="86" y1="36" x2="86" y2="66" stroke="#333"/>
+      <g transform="translate(-8,66)">
+        <circle cx="14" cy="14" r="12" fill="#fff" stroke="#333"/>
+        <circle cx="46" cy="14" r="12" fill="#fff" stroke="#333"/>
+        <circle cx="78" cy="14" r="12" fill="#fff" stroke="#333"/>
+        <circle cx="110" cy="14" r="12" fill="#fff" stroke="#333"/>
+        <text class="text" x="8" y="18">TxA</text>
+        <text class="text" x="40" y="18">TxB</text>
+        <text class="text" x="72" y="18">TxC</text>
+        <text class="text" x="104" y="18">TxD</text>
+      </g>
+    </g>
+  </g>
+
+  <!-- Architecture layers -->
+  <g transform="translate(20,200)">
+    <rect class="layer" x="0" y="0" width="1160" height="32"/>
+    <text class="text" x="12" y="22">APPLICATION LAYER (dApps, Wallets, APIs)</text>
+    <rect class="layer" x="0" y="40" width="1160" height="32"/>
+    <text class="text" x="12" y="62">CONTRACT LAYER (Smart Contracts, EVM)</text>
+    <rect class="layer" x="0" y="80" width="1160" height="32"/>
+    <text class="text" x="12" y="102">CONSENSUS LAYER (PoW, PoS)</text>
+    <rect class="layer" x="0" y="120" width="1160" height="32"/>
+    <text class="text" x="12" y="142">NETWORK LAYER (P2P, Gossip)</text>
+    <rect class="layer" x="0" y="160" width="1160" height="32"/>
+    <text class="text" x="12" y="182">DATA LAYER (Blocks, Transactions, Storage)</text>
+  </g>
+
+</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="880" viewBox="0 0 1400 880" role="img" aria-labelledby="t d">
 <title id="t">Blockchain foundation infographic</title><desc id="d">Three linked blocks, a Merkle-tree concept, and blockchain layers.</desc>
 <defs><style>text{font-family:Arial,sans-serif;fill:#102a43}.T{font-size:30px;font-weight:bold}.H{font-size:20px;font-weight:bold}.P{font-size:16px}.S{font-size:14px}.b{fill:white;stroke:#2563eb;stroke-width:3}.a{stroke:#f59e0b;stroke-width:5;marker-end:url(#m)}</style><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#f59e0b"/></marker></defs>
 <rect width="1400" height="880" fill="#f8fafc"/><text x="700" y="48" text-anchor="middle" class="T">Blockchain foundations: chain, Merkle root, and layers</text>
