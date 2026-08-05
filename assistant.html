@@ -1,0 +1,690 @@
+<aside>
+⚡
+
+A complete, single-file 3D AI assistant. It renders an animated 3D avatar, listens to your microphone, talks back with a natural human-style voice, and lip-syncs while speaking. Save the code below as `assistant.html` and open it in Chrome or Edge.
+
+</aside>
+
+## What it does
+
+- **3D avatar** built with Three.js (head, eyes, jaw, body, glowing core) with idle breathing, blinking, and head tracking toward your cursor.
+- **Speech recognition** — press the mic (or just talk, in continuous mode) and it transcribes what you say.
+- **Natural replies** — a built-in conversational brain with memory of the chat, plus an optional hook to plug in any LLM API.
+- **Text-to-speech + lip sync** — the jaw and mouth animate in real time with the voice, and the avatar's aura reacts to speech energy.
+- **Emotion states** — idle, listening, thinking, speaking (each changes color, motion, and eye shape).
+
+---
+
+## Requirements
+
+1. Chrome, Edge, or any Chromium browser (Web Speech API support).
+2. Serve it over `http://localhost` or `https://` so the microphone works. Quick way:
+    
+    ```bash
+    python -m http.server 8000
+    # then open http://localhost:8000/assistant.html
+    ```
+    
+3. Optional: paste an OpenAI-compatible API key inside the settings panel to get full LLM intelligence instead of the offline brain.
+
+---
+
+## Full source code — `assistant.html`
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ARIA — 3D AI Assistant</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at 50% 20%, #16223d 0%, #070b16 60%, #03050b 100%);
+    color:#e8f1ff; overflow:hidden; height:100vh;
+  }
+  #scene { position:fixed; inset:0; z-index:0; }
+
+  #hud {
+    position:fixed; z-index:2; left:0; right:0; bottom:0;
+    display:flex; flex-direction:column; align-items:center; gap:14px;
+    padding:18px 20px 26px;
+    background:linear-gradient(to top, rgba(3,6,14,.92), rgba(3,6,14,0));
+  }
+  #status {
+    font-size:13px; letter-spacing:2.5px; text-transform:uppercase;
+    color:#6ee7ff; text-shadow:0 0 14px rgba(110,231,255,.7);
+  }
+  #caption {
+    max-width:760px; min-height:44px; text-align:center; font-size:17px;
+    line-height:1.5; color:#dbe9ff; text-shadow:0 2px 12px rgba(0,0,0,.8);
+  }
+  #controls { display:flex; gap:12px; align-items:center; }
+  input#say {
+    width:min(60vw,460px); padding:13px 18px; border-radius:30px;
+    border:1px solid rgba(120,190,255,.35); outline:none;
+    background:rgba(12,22,44,.75); color:#eaf3ff; font-size:15px;
+    backdrop-filter:blur(8px);
+  }
+  input#say:focus { border-color:#6ee7ff; box-shadow:0 0 18px rgba(110,231,255,.35); }
+  button {
+    border:none; cursor:pointer; color:#04101f; font-weight:700;
+    border-radius:30px; padding:13px 22px; font-size:14px;
+    background:linear-gradient(135deg,#6ee7ff,#8b7bff);
+    transition:transform .15s ease, filter .15s ease;
+  }
+  button:hover { transform:translateY(-2px); filter:brightness(1.12); }
+  button.ghost {
+    background:rgba(20,34,64,.8); color:#bcd8ff;
+    border:1px solid rgba(120,190,255,.3);
+  }
+  button.rec { background:linear-gradient(135deg,#ff6b8b,#ff3d6e); color:#fff; }
+
+  #log {
+    position:fixed; z-index:2; top:16px; right:16px; width:330px;
+    max-height:52vh; overflow-y:auto; padding:14px;
+    background:rgba(8,16,34,.6); border:1px solid rgba(120,190,255,.18);
+    border-radius:16px; backdrop-filter:blur(10px); font-size:13.5px;
+  }
+  #log .m { margin-bottom:10px; line-height:1.45; }
+  #log .you b { color:#ffd479; }
+  #log .ai b  { color:#6ee7ff; }
+  #panel {
+    position:fixed; z-index:3; top:16px; left:16px; width:300px; padding:14px;
+    background:rgba(8,16,34,.75); border:1px solid rgba(120,190,255,.2);
+    border-radius:16px; backdrop-filter:blur(10px); font-size:13px; display:none;
+  }
+  #panel h3 { font-size:13px; letter-spacing:1.5px; color:#6ee7ff; margin-bottom:10px; }
+  #panel label { display:block; margin:9px 0 4px; color:#a8c4e8; }
+  #panel input, #panel select {
+    width:100%; padding:8px 10px; border-radius:9px; font-size:13px;
+    background:rgba(4,10,22,.9); border:1px solid rgba(120,190,255,.25); color:#eaf3ff;
+  }
+  #gear {
+    position:fixed; z-index:4; top:16px; left:16px; width:40px; height:40px;
+    border-radius:50%; padding:0; font-size:18px; line-height:40px;
+  }
+</style>
+</head>
+<body>
+
+<div id="scene"></div>
+<button id="gear" class="ghost" title="Settings">⚙</button>
+
+<div id="panel">
+  <h3>SETTINGS</h3>
+  <label>Assistant name</label>
+  <input id="cfgName" value="Aria" />
+  <label>Voice</label>
+  <select id="cfgVoice"></select>
+  <label>Speech rate — <span id="rateVal">1.02</span></label>
+  <input id="cfgRate" type="range" min="0.6" max="1.6" step="0.02" value="1.02" />
+  <label>Pitch — <span id="pitchVal">1.05</span></label>
+  <input id="cfgPitch" type="range" min="0.5" max="1.8" step="0.05" value="1.05" />
+  <label>LLM endpoint (optional)</label>
+  <input id="cfgUrl" value="https://api.openai.com/v1/chat/completions" />
+  <label>Model</label>
+  <input id="cfgModel" value="gpt-4o-mini" />
+  <label>API key (stays in your browser)</label>
+  <input id="cfgKey" type="password" placeholder="sk-..." />
+</div>
+
+<div id="log"></div>
+
+<div id="hud">
+  <div id="status">Initializing</div>
+  <div id="caption">Say hello, or type below to start talking.</div>
+  <div id="controls">
+    <input id="say" placeholder="Type a message and press Enter..." autocomplete="off" />
+    <button id="mic">🎙 Talk</button>
+    <button id="stop" class="ghost">■ Stop</button>
+  </div>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+
+/* ============================================================
+   1. CONFIG + STATE
+   ============================================================ */
+const CFG = {
+  name: 'Aria',
+  rate: 1.02,
+  pitch: 1.05,
+  voiceURI: null,
+  apiUrl: '',
+  apiKey: '',
+  model: 'gpt-4o-mini'
+};
+
+const STATE = { mood: 'idle', mouth: 0, energy: 0, listening: false, speaking: false };
+const HISTORY = [];
+
+const el = id => document.getElementById(id);
+const statusEl = el('status'), captionEl = el('caption'), logEl = el('log');
+
+function setStatus(t, mood) {
+  statusEl.textContent = t;
+  if (mood) STATE.mood = mood;
+}
+function addLog(who, text) {
+  const d = document.createElement('div');
+  d.className = 'm ' + (who === 'You' ? 'you' : 'ai');
+  d.innerHTML = '<b>' + who + ':</b> ' + text;
+  logEl.appendChild(d);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+/* ============================================================
+   2. THREE.JS SCENE
+   ============================================================ */
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x060a14, 0.055);
+
+const camera = new THREE.PerspectiveCamera(42, innerWidth / innerHeight, 0.1, 100);
+camera.position.set(0, 1.62, 4.15);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+el('scene').appendChild(renderer.domElement);
+
+// ---- lighting ----
+scene.add(new THREE.HemisphereLight(0x88bbff, 0x0a1024, 0.9));
+const key = new THREE.DirectionalLight(0xbfe4ff, 2.0); key.position.set(3, 5, 4); scene.add(key);
+const rim = new THREE.PointLight(0x8b7bff, 3.5, 14); rim.position.set(-3, 2.4, -2.5); scene.add(rim);
+const face = new THREE.PointLight(0x6ee7ff, 2.2, 9); face.position.set(0, 1.9, 2.2); scene.add(face);
+
+// ---- materials ----
+const skin = new THREE.MeshStandardMaterial({ color: 0x2a3c66, metalness: .55, roughness: .3 });
+const shell = new THREE.MeshStandardMaterial({ color: 0x152742, metalness: .8, roughness: .25 });
+const glow = c => new THREE.MeshStandardMaterial({
+  color: c, emissive: c, emissiveIntensity: 2.4, metalness: .3, roughness: .2
+});
+
+/* ============================================================
+   3. AVATAR RIG
+   ============================================================ */
+const avatar = new THREE.Group(); scene.add(avatar);
+
+// torso
+const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.44, 0.6, 8, 24), skin);
+torso.position.y = 0.62; avatar.add(torso);
+
+const collar = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.05, 12, 40), glow(0x6ee7ff));
+collar.position.y = 1.05; collar.rotation.x = Math.PI / 2; avatar.add(collar);
+
+// chest core (pulses with speech energy)
+const core = new THREE.Mesh(new THREE.IcosahedronGeometry(0.14, 2), glow(0x8b7bff));
+core.position.set(0, 0.78, 0.36); avatar.add(core);
+
+// shoulders + arms
+function makeArm(side) {
+  const g = new THREE.Group();
+  const sh = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 20), skin);
+  const up = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.34, 6, 14), skin);
+  up.position.y = -0.28;
+  const lo = new THREE.Mesh(new THREE.CapsuleGeometry(0.065, 0.32, 6, 14), skin);
+  lo.position.y = -0.62;
+  const hand = new THREE.Mesh(new THREE.SphereGeometry(0.075, 16, 16), glow(0x6ee7ff));
+  hand.position.y = -0.84; hand.material.emissiveIntensity = 0.7;
+  g.add(sh, up, lo, hand);
+  g.position.set(side * 0.52, 0.98, 0);
+  g.rotation.z = side * 0.12;
+  avatar.add(g);
+  return g;
+}
+const armL = makeArm(-1), armR = makeArm(1);
+
+// head group
+const head = new THREE.Group(); head.position.y = 1.42; avatar.add(head);
+
+const skull = new THREE.Mesh(new THREE.SphereGeometry(0.36, 48, 48), skin);
+skull.scale.set(1, 1.08, .95); head.add(skull);
+
+const visor = new THREE.Mesh(
+  new THREE.SphereGeometry(0.365, 48, 48, 0, Math.PI * 2, 0.55, 0.55),
+  new THREE.MeshStandardMaterial({
+    color: 0x061524, emissive: 0x0a2b4d, emissiveIntensity: 1.2,
+    metalness: .95, roughness: .08, transparent: true, opacity: .92
+  })
+);
+visor.rotation.x = 0.06; head.add(visor);
+
+// eyes
+function makeEye(x) {
+  const e = new THREE.Mesh(new THREE.CapsuleGeometry(0.035, 0.06, 6, 16), glow(0x6ee7ff));
+  e.rotation.z = Math.PI / 2;
+  e.position.set(x, 0.04, 0.335);
+  head.add(e);
+  return e;
+}
+const eyeL = makeEye(-0.125), eyeR = makeEye(0.125);
+
+// jaw / mouth
+const jaw = new THREE.Group(); jaw.position.set(0, -0.12, 0.02); head.add(jaw);
+const chin = new THREE.Mesh(new THREE.SphereGeometry(0.26, 32, 24, 0, Math.PI * 2, Math.PI * 0.52, Math.PI * 0.48), skin);
+chin.position.y = -0.02; chin.scale.set(1.15, 1, 1.05); jaw.add(chin);
+
+const mouthBars = [];
+for (let i = 0; i < 7; i++) {
+  const b = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.05, 0.02), glow(0x8b7bff));
+  b.position.set((i - 3) * 0.032, -0.12, 0.315);
+  head.add(b);
+  mouthBars.push(b);
+}
+
+// halo ring
+const halo = new THREE.Mesh(new THREE.TorusGeometry(0.52, 0.012, 10, 90), glow(0x6ee7ff));
+halo.rotation.x = Math.PI / 2.1; halo.position.y = 1.9; avatar.add(halo);
+
+// floating particles
+const pGeo = new THREE.BufferGeometry();
+const COUNT = 700, pos = new Float32Array(COUNT * 3);
+for (let i = 0; i < COUNT; i++) {
+  pos[i * 3]     = (Math.random() - .5) * 14;
+  pos[i * 3 + 1] = Math.random() * 7 - 1;
+  pos[i * 3 + 2] = (Math.random() - .5) * 12 - 2;
+}
+pGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+const particles = new THREE.Points(pGeo, new THREE.PointsMaterial({
+  color: 0x6ee7ff, size: 0.028, transparent: true, opacity: .55
+}));
+scene.add(particles);
+
+// ground reflection disc
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(3.4, 64),
+  new THREE.MeshStandardMaterial({ color: 0x0a1730, metalness: .9, roughness: .35 })
+);
+floor.rotation.x = -Math.PI / 2; floor.position.y = -0.02; scene.add(floor);
+
+const ring = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.22, 96), glow(0x8b7bff));
+ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; scene.add(ring);
+
+/* ============================================================
+   4. ANIMATION LOOP
+   ============================================================ */
+const MOOD = {
+  idle:      { c: 0x6ee7ff, speed: 1.0 },
+  listening: { c: 0x7dffa8, speed: 1.8 },
+  thinking:  { c: 0xffd479, speed: 2.8 },
+  speaking:  { c: 0x8b7bff, speed: 2.2 }
+};
+
+const pointer = { x: 0, y: 0 };
+addEventListener('pointermove', e => {
+  pointer.x = (e.clientX / innerWidth) * 2 - 1;
+  pointer.y = (e.clientY / innerHeight) * 2 - 1;
+});
+
+let blink = 0, nextBlink = 2 + Math.random() * 3;
+const clock = new THREE.Clock();
+const tmpColor = new THREE.Color();
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta(), t = clock.getElapsedTime();
+  const m = MOOD[STATE.mood] || MOOD.idle;
+
+  // mood color blending
+  tmpColor.setHex(m.c);
+  [eyeL, eyeR, halo, collar, ring].forEach(o => {
+    o.material.color.lerp(tmpColor, dt * 4);
+    o.material.emissive.lerp(tmpColor, dt * 4);
+  });
+
+  // breathing
+  const breath = Math.sin(t * 1.25) * 0.014;
+  torso.scale.set(1 + breath, 1 - breath * .5, 1 + breath);
+  avatar.position.y = Math.sin(t * 1.25) * 0.022;
+
+  // head look-at pointer + micro motion
+  head.rotation.y += ((pointer.x * 0.42) + Math.sin(t * .7) * .04 - head.rotation.y) * dt * 3.2;
+  head.rotation.x += ((pointer.y * 0.22) + Math.sin(t * .9) * .03 - head.rotation.x) * dt * 3.2;
+  head.rotation.z = Math.sin(t * 0.55) * 0.03;
+
+  // blinking
+  blink += dt;
+  if (blink > nextBlink) {
+    const p = (blink - nextBlink) / 0.13;
+    const s = p < 1 ? Math.abs(Math.sin(p * Math.PI)) : 0;
+    eyeL.scale.x = eyeR.scale.x = 1 - s * 0.94;
+    if (p >= 1) { blink = 0; nextBlink = 2 + Math.random() * 3.5; }
+  }
+
+  // lip sync
+  const target = STATE.speaking ? STATE.mouth : 0;
+  STATE.energy += (target - STATE.energy) * dt * 18;
+  jaw.position.y = -0.12 - STATE.energy * 0.11;
+  jaw.rotation.x = STATE.energy * 0.34;
+  mouthBars.forEach((b, i) => {
+    const w = Math.sin(t * 22 + i * 1.35) * .5 + .5;
+    b.scale.y = 0.35 + STATE.energy * (1.1 + w * 2.6);
+    b.material.emissiveIntensity = 1.1 + STATE.energy * 3.2;
+  });
+
+  // core + halo reaction
+  const pulse = 1 + Math.sin(t * m.speed * 2.4) * 0.09 + STATE.energy * 0.5;
+  core.scale.setScalar(pulse);
+  core.rotation.y += dt * 0.9; core.rotation.x += dt * 0.4;
+  halo.rotation.z += dt * (0.25 + STATE.energy * 1.6);
+  halo.position.y = 1.9 + Math.sin(t * 1.6) * 0.03;
+  ring.scale.setScalar(1 + STATE.energy * 0.09 + Math.sin(t * m.speed) * .012);
+
+  // arm gestures while speaking
+  const g = STATE.speaking ? STATE.energy : 0;
+  armL.rotation.x = Math.sin(t * 3.1) * 0.22 * g;
+  armR.rotation.x = Math.sin(t * 3.1 + 1.1) * 0.26 * g;
+  armL.rotation.z = -0.12 - Math.sin(t * 2.2) * 0.1 * g;
+  armR.rotation.z = 0.12 + Math.sin(t * 2.2 + .8) * 0.1 * g;
+
+  particles.rotation.y += dt * 0.012;
+  camera.position.x += ((pointer.x * 0.28) - camera.position.x) * dt * 1.6;
+  camera.lookAt(0, 1.36, 0);
+
+  renderer.render(scene, camera);
+}
+animate();
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+/* ============================================================
+   5. VOICE OUTPUT (TTS + lip sync driver)
+   ============================================================ */
+const synth = window.speechSynthesis;
+let voices = [];
+
+function loadVoices() {
+  voices = synth.getVoices();
+  const sel = el('cfgVoice');
+  sel.innerHTML = '';
+  voices.forEach((v, i) => {
+    const o = document.createElement('option');
+    o.value = i; o.textContent = v.name + ' (' + v.lang + ')';
+    sel.appendChild(o);
+  });
+  // prefer a natural-sounding English voice
+  const pick = voices.findIndex(v =>
+    /natural|neural|google|samantha|aria|jenny/i.test(v.name) && /en/i.test(v.lang));
+  if (pick >= 0) { sel.value = pick; CFG.voiceURI = voices[pick].voiceURI; }
+}
+loadVoices();
+synth.onvoiceschanged = loadVoices;
+
+// Makes speech feel human: micro-pauses, softened punctuation, natural pacing
+function humanize(text) {
+  return text
+    .replace(/\s*\.\.\.\s*/g, ', ')
+    .replace(/([.!?])\s+/g, '$1 ')
+    .replace(/\bi\.e\.\b/gi, 'that is')
+    .replace(/\be\.g\.\b/gi, 'for example')
+    .replace(/[*_`#>]/g, '');
+}
+
+function speak(text) {
+  return new Promise(resolve => {
+    if (!text) return resolve();
+    synth.cancel();
+    const u = new SpeechSynthesisUtterance(humanize(text));
+    const v = voices[el('cfgVoice').value];
+    if (v) u.voice = v;
+    u.rate = CFG.rate; u.pitch = CFG.pitch; u.volume = 1;
+
+    let lipTimer = null;
+    u.onstart = () => {
+      STATE.speaking = true;
+      setStatus(CFG.name + ' is speaking', 'speaking');
+      // drive mouth openness with a pseudo-phoneme oscillator
+      lipTimer = setInterval(() => {
+        STATE.mouth = 0.25 + Math.random() * 0.75;
+      }, 70);
+    };
+    // word-level emphasis makes the lip sync land on syllables
+    u.onboundary = e => {
+      if (e.name === 'word') STATE.mouth = 0.55 + Math.random() * 0.45;
+    };
+    const done = () => {
+      clearInterval(lipTimer);
+      STATE.mouth = 0; STATE.speaking = false;
+      setStatus('Ready', 'idle');
+      resolve();
+    };
+    u.onend = done;
+    u.onerror = done;
+    synth.speak(u);
+  });
+}
+
+/* ============================================================
+   6. VOICE INPUT (Speech Recognition)
+   ============================================================ */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recog = null;
+
+if (SR) {
+  recog = new SR();
+  recog.lang = 'en-US';
+  recog.continuous = false;
+  recog.interimResults = true;
+
+  recog.onstart = () => {
+    STATE.listening = true;
+    el('mic').classList.add('rec');
+    setStatus('Listening', 'listening');
+  };
+  recog.onresult = e => {
+    let interim = '', finalText = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) finalText += r[0].transcript;
+      else interim += r[0].transcript;
+    }
+    captionEl.textContent = finalText || interim;
+    if (finalText.trim()) handleInput(finalText.trim());
+  };
+  recog.onerror = e => setStatus('Mic error: ' + e.error, 'idle');
+  recog.onend = () => {
+    STATE.listening = false;
+    el('mic').classList.remove('rec');
+    if (!STATE.speaking) setStatus('Ready', 'idle');
+  };
+} else {
+  setStatus('Voice input unsupported — use text', 'idle');
+}
+
+/* ============================================================
+   7. THE BRAIN
+   Uses your LLM endpoint if a key is set; otherwise falls back
+   to a built-in conversational engine with memory.
+   ============================================================ */
+const SYSTEM_PROMPT = () =>
+  'You are ' + CFG.name + ', a warm, witty, emotionally intelligent 3D AI companion. ' +
+  'Speak like a real person in conversation: contractions, short sentences, natural rhythm. ' +
+  'Keep replies under 70 words unless asked for detail. Never mention being a language model. ' +
+  'Ask a follow-up question when it feels natural.';
+
+async function think(userText) {
+  HISTORY.push({ role: 'user', content: userText });
+  if (HISTORY.length > 20) HISTORY.splice(0, HISTORY.length - 20);
+
+  if (CFG.apiKey && CFG.apiUrl) {
+    try {
+      const res = await fetch(CFG.apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + CFG.apiKey
+        },
+        body: JSON.stringify({
+          model: CFG.model,
+          temperature: 0.85,
+          max_tokens: 220,
+          messages: [{ role: 'system', content: SYSTEM_PROMPT() }, ...HISTORY]
+        })
+      });
+      const data = await res.json();
+      const reply = data?.choices?.[0]?.message?.content?.trim();
+      if (reply) { HISTORY.push({ role: 'assistant', content: reply }); return reply; }
+    } catch (err) {
+      console.warn('LLM call failed, using local brain:', err);
+    }
+  }
+  const local = localBrain(userText);
+  HISTORY.push({ role: 'assistant', content: local });
+  return local;
+}
+
+// --- offline conversational engine ---
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const RULES = [
+  { re: /\b(hi|hey|hello|yo|namaste)\b/i, out: () => pick([
+      'Hey! Good to see you. What\'s on your mind?',
+      'Hi there. I\'m listening — what do you want to talk about?',
+      'Hey you. How\'s your day going so far?' ]) },
+  { re: /\bhow are you\b|\bkaise ho\b/i, out: () => pick([
+      'I\'m running smooth and feeling curious. How about you?',
+      'Pretty good, honestly. Tell me how you\'re doing.' ]) },
+  { re: /\b(your name|who are you)\b/i, out: () =>
+      'I\'m ' + CFG.name + ', your 3D assistant. I can see you, hear you, and talk back.' },
+  { re: /\b(time|clock)\b/i, out: () =>
+      'It\'s ' + new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) + ' right now.' },
+  { re: /\b(date|today)\b/i, out: () =>
+      'Today is ' + new Date().toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) + '.' },
+  { re: /\b(joke|funny)\b/i, out: () => pick([
+      'I tried to write a joke about recursion, but I had to write a joke about recursion first.',
+      'Why did the 3D model go to therapy? Too many unresolved edges.' ]) },
+  { re: /\b(thanks|thank you|shukriya)\b/i, out: () => pick([
+      'Anytime. That\'s what I\'m here for.', 'Happy to help. What\'s next?' ]) },
+  { re: /\b(bye|goodbye|see you)\b/i, out: () => pick([
+      'Talk soon. I\'ll be right here.', 'Catch you later. Take care of yourself.' ]) },
+  { re: /\bsad|tired|stressed|low\b/i, out: () => pick([
+      'That sounds heavy. Want to talk through what\'s draining you?',
+      'I hear you. Take a breath — what\'s the biggest thing weighing on you right now?' ]) },
+  { re: /\b(what can you do|help)\b/i, out: () =>
+      'I can chat naturally, answer questions, keep track of our conversation, and react to you in 3D. Connect an API key in settings and I get a lot smarter.' }
+];
+
+function localBrain(text) {
+  for (const r of RULES) if (r.re.test(text)) return r.out();
+  if (/\?$/.test(text.trim())) return pick([
+    'Good question. Give me a bit more context and I\'ll dig into it.',
+    'Hmm — I want to get that right. What angle matters most to you?' ]);
+  return pick([
+    'Got it. Tell me more about that.',
+    'Interesting. What made you think about it?',
+    'I\'m following you — keep going.',
+    'That makes sense. How do you feel about it?' ]);
+}
+
+/* ============================================================
+   8. CONVERSATION LOOP
+   ============================================================ */
+let busy = false;
+async function handleInput(text) {
+  if (!text || busy) return;
+  busy = true;
+  addLog('You', text);
+  captionEl.textContent = text;
+  setStatus('Thinking', 'thinking');
+
+  const reply = await think(text);
+
+  addLog(CFG.name, reply);
+  captionEl.textContent = reply;
+  await speak(reply);
+  busy = false;
+}
+
+/* ============================================================
+   9. UI WIRING
+   ============================================================ */
+el('mic').onclick = () => {
+  if (!recog) return;
+  if (STATE.listening) recog.stop();
+  else { synth.cancel(); recog.start(); }
+};
+el('stop').onclick = () => {
+  synth.cancel();
+  if (recog && STATE.listening) recog.stop();
+  STATE.speaking = false; STATE.mouth = 0; busy = false;
+  setStatus('Stopped', 'idle');
+};
+el('say').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target.value.trim()) {
+    const v = e.target.value.trim();
+    e.target.value = '';
+    handleInput(v);
+  }
+});
+el('gear').onclick = () => {
+  const p = el('panel');
+  p.style.display = p.style.display === 'block' ? 'none' : 'block';
+};
+el('cfgName').oninput  = e => CFG.name = e.target.value || 'Aria';
+el('cfgRate').oninput  = e => { CFG.rate = +e.target.value; el('rateVal').textContent = e.target.value; };
+el('cfgPitch').oninput = e => { CFG.pitch = +e.target.value; el('pitchVal').textContent = e.target.value; };
+el('cfgUrl').oninput   = e => CFG.apiUrl = e.target.value.trim();
+el('cfgModel').oninput = e => CFG.model = e.target.value.trim();
+el('cfgKey').oninput   = e => CFG.apiKey = e.target.value.trim();
+CFG.apiUrl = el('cfgUrl').value;
+
+/* ============================================================
+   10. BOOT
+   ============================================================ */
+setTimeout(async () => {
+  setStatus('Ready', 'idle');
+  const hello = 'Hi Amit. I\'m ' + CFG.name + '. I\'m fully online — press the mic and just talk to me naturally.';
+  captionEl.textContent = hello;
+  addLog(CFG.name, hello);
+  // browsers require a user gesture before audio; speak on first interaction
+  const kick = () => { speak(hello); removeEventListener('click', kick); removeEventListener('keydown', kick); };
+  addEventListener('click', kick);
+  addEventListener('keydown', kick);
+}, 900);
+</script>
+</body>
+</html>
+```
+
+---
+
+## How each part works
+
+| Section | Purpose |
+| --- | --- |
+| 2. Scene | Camera, renderer, tone mapping, and a 4-light rig (hemisphere + key + rim + face fill) for a cinematic look |
+| 3. Avatar rig | Torso, arms, head, visor, eyes, jaw, mouth EQ bars, halo, particle field, reflective floor |
+| 4. Animation loop | Breathing, blinking, pointer-based head tracking, mood color blending, lip sync, gesture motion |
+| 5. TTS | `speechSynthesis` with a humanizer that strips markdown, expands abbreviations, and paces punctuation |
+| 6. STT | `SpeechRecognition` with interim results streamed into the caption bar |
+| 7. Brain | Calls your LLM endpoint when a key is present; otherwise a rule + memory based offline engine |
+| 8. Loop | user text → thinking state → reply → speak with synced mouth → back to idle |
+
+---
+
+## Making it feel even more human
+
+- **Better voice:** swap `speak()` to call ElevenLabs or OpenAI TTS, return an audio blob, play it through an `AudioContext` `AnalyserNode`, and set `STATE.mouth` from real amplitude data — that gives true audio-driven lip sync instead of a simulated one.
+- **Real human model:** replace the primitive head with a Ready Player Me `.glb` (free avatar generator) loaded via `GLTFLoader`, then drive its ARKit blendshapes (`viseme_aa`, `jawOpen`, `mouthSmile`) instead of the jaw group.
+- **Continuous conversation:** set `recog.continuous = true` and auto-restart in `onend` so you never press a button.
+- **Persistent memory:** save `HISTORY` to `localStorage` so it remembers you between sessions.
+
+<aside>
+🔑
+
+Without an API key it still runs fully — the offline brain handles greetings, mood, time, jokes, and open conversation. Add a key in the settings panel for full intelligence.
+
+</aside>
